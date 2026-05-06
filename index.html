@@ -1,0 +1,454 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=yes">
+    <title>Smart EV Charging Intelligence | Peak Prediction Dashboard</title>
+    <!-- Google Fonts & Tailwind CSS -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:opsz,wght@14..32,300;400;500;600;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Chart.js CDN v4.4 -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+    <style>
+        * { font-family: 'Inter', system-ui, -apple-system, sans-serif; }
+        body { background: #f0f4f9; }
+        .card-hover { transition: all 0.2s ease; }
+        .card-hover:hover { transform: translateY(-3px); box-shadow: 0 20px 25px -12px rgba(0,0,0,0.12); }
+        .loading-spinner {
+            border: 3px solid #e2e8f0;
+            border-top: 3px solid #3b82f6;
+            border-radius: 50%;
+            width: 40px;
+            height: 40px;
+            animation: spin 0.8s linear infinite;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        ::-webkit-scrollbar { width: 6px; height: 6px; }
+        ::-webkit-scrollbar-track { background: #eef2f5; border-radius: 10px; }
+        ::-webkit-scrollbar-thumb { background: #b9c8e0; border-radius: 10px; }
+        .badge-high { background: #ffedd5; color: #9a3412; }
+        .badge-night { background: #d1fae5; color: #065f46; }
+        .badge-balanced { background: #dbeafe; color: #1e40af; }
+        .transition-smooth { transition: all 0.2s ease; }
+        .refresh-pulse { animation: pulse 0.4s ease-in-out; }
+        @keyframes pulse { 0% { opacity: 0.7; } 100% { opacity: 1; } }
+        .demo-badge { background: #fef3c7; color: #b45309; font-size: 0.65rem; padding: 2px 8px; border-radius: 20px; margin-left: 8px; }
+    </style>
+</head>
+<body class="antialiased">
+
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 md:py-8">
+        <!-- Header + refresh row -->
+        <div class="flex flex-wrap justify-between items-center mb-6 gap-3">
+            <div>
+                <h1 class="text-2xl md:text-3xl font-bold bg-gradient-to-r from-blue-800 to-emerald-700 bg-clip-text text-transparent">⚡ Smart EV Charging Dashboard</h1>
+                <p class="text-gray-500 text-sm mt-1">Real-time peak prediction · live charts with fallback data</p>
+            </div>
+            <div class="flex gap-2 items-center">
+                <span id="dataSourceBadge" class="text-xs bg-gray-100 text-gray-700 px-3 py-1.5 rounded-full hidden md:inline-flex items-center gap-1">📡 API Mode</span>
+                <button id="refreshBtn" class="inline-flex items-center gap-2 bg-white hover:bg-gray-50 border border-gray-300 shadow-sm text-gray-700 font-medium py-2 px-4 rounded-xl transition-all duration-200 hover:shadow-md">
+                    <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" /></svg>
+                    Refresh Data
+                </button>
+            </div>
+        </div>
+
+        <!-- Area Filter Card -->
+        <div class="bg-white/80 backdrop-blur-sm rounded-2xl shadow-md p-4 mb-6 flex flex-wrap items-center justify-between gap-4 border border-gray-100">
+            <div class="flex items-center gap-3">
+                <span class="font-semibold text-gray-700 text-sm uppercase tracking-wide">📍 Filter by Area</span>
+                <div class="relative">
+                    <select id="areaSelect" class="appearance-none bg-white border border-gray-300 rounded-xl py-2.5 pl-4 pr-10 text-gray-800 font-medium focus:outline-none focus:ring-2 focus:ring-blue-400 focus:border-transparent shadow-sm cursor-pointer">
+                        <option value="all">📊 All Areas (Default)</option>
+                        <option value="Whitefield">Whitefield</option>
+                        <option value="Indiranagar">Indiranagar</option>
+                        <option value="Electronic City">Electronic City</option>
+                        <option value="Yelahanka">Yelahanka</option>
+                        <option value="Koramangala">Koramangala</option>
+                    </select>
+                    <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-gray-500">
+                        <svg class="h-4 w-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M19 9l-7 7-7-7"></path></svg>
+                    </div>
+                </div>
+            </div>
+            <div class="text-xs text-gray-400 bg-gray-100 px-3 py-1 rounded-full">Flask API · Auto fallback to rich demo dataset</div>
+        </div>
+
+        <!-- Summary Cards Grid -->
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5 mb-8">
+            <div class="bg-white rounded-2xl shadow-lg p-5 border-l-8 border-l-blue-500 card-hover">
+                <div class="flex items-center justify-between">
+                    <div><p class="text-gray-500 text-sm font-medium uppercase">Total Records</p><p id="totalRecordsVal" class="text-3xl font-bold text-gray-800 mt-1">--</p></div>
+                    <div class="bg-blue-100 p-3 rounded-full"><svg class="w-7 h-7 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M9 12h6m-6 4h6m2 5H7a2 2 0 01-2-2V5a2 2 0 012-2h5.586a1 1 0 01.707.293l5.414 5.414a1 1 0 01.293.707V19a2 2 0 01-2 2z"></path></svg></div>
+                </div>
+                <div class="mt-2 text-xs text-gray-400">Charging sessions analyzed</div>
+            </div>
+            <div class="bg-white rounded-2xl shadow-lg p-5 border-l-8 border-l-amber-500 card-hover">
+                <div class="flex items-center justify-between">
+                    <div><p class="text-gray-500 text-sm font-medium uppercase">⚡ High Peak Events</p><p id="highPeakVal" class="text-3xl font-bold text-gray-800 mt-1">--</p></div>
+                    <div class="bg-amber-100 p-3 rounded-full"><svg class="w-7 h-7 text-amber-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M13 10V3L4 14h7v7l9-11h-7z"></path></svg></div>
+                </div>
+                <div class="mt-2 text-xs text-gray-400">peak_prediction = 'High Peak'</div>
+            </div>
+            <div class="bg-white rounded-2xl shadow-lg p-5 border-l-8 border-l-emerald-500 card-hover">
+                <div class="flex items-center justify-between">
+                    <div><p class="text-gray-500 text-sm font-medium uppercase">🌙 Night Shift Sessions</p><p id="nightShiftVal" class="text-3xl font-bold text-gray-800 mt-1">--</p></div>
+                    <div class="bg-emerald-100 p-3 rounded-full"><svg class="w-7 h-7 text-emerald-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" d="M20.354 15.354A9 9 0 018.646 3.646 9.003 9.003 0 0012 21a9.003 9.003 0 008.354-5.646z"></path></svg></div>
+                </div>
+                <div class="mt-2 text-xs text-gray-400">peak_prediction = 'Night Shift'</div>
+            </div>
+        </div>
+
+        <!-- Charts Row: BOTH CHARTS ALWAYS HAVE DATA (fallback included) -->
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-8">
+            <!-- Bar Chart -->
+            <div class="bg-white rounded-2xl shadow-lg p-5 transition-smooth">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-lg font-semibold text-gray-700">📊 Area vs Peak Demand Score</h2>
+                    <div class="h-1 w-8 bg-blue-200 rounded-full"></div>
+                </div>
+                <div class="relative h-64 w-full"><canvas id="barChartCanvas" width="500" height="260" style="max-height:260px; width:100%"></canvas></div>
+                <p class="text-xs text-gray-400 text-center mt-3">Average peak_demand_score by EV zone</p>
+            </div>
+            <!-- PIE CHART - Peak Prediction Distribution (ALWAYS populated with fake/demo data if needed) -->
+            <div class="bg-white rounded-2xl shadow-lg p-5 transition-smooth">
+                <div class="flex justify-between items-center mb-4">
+                    <h2 class="text-lg font-semibold text-gray-700">🥧 Peak Prediction Distribution</h2>
+                    <div class="h-1 w-8 bg-emerald-200 rounded-full"></div>
+                </div>
+                <div class="relative flex justify-center items-center h-64 w-full">
+                    <canvas id="pieChartCanvas" width="300" height="260" style="max-height:260px; max-width:300px; margin:0 auto;"></canvas>
+                </div>
+                <p class="text-xs text-gray-400 text-center mt-3">High Peak vs Balanced vs Night Shift <span id="pieNote" class="text-amber-600"></span></p>
+            </div>
+        </div>
+
+        <!-- Data Table Section -->
+        <div class="bg-white rounded-2xl shadow-xl overflow-hidden border border-gray-100">
+            <div class="px-6 py-4 bg-gradient-to-r from-gray-50 to-white border-b border-gray-200 flex flex-wrap justify-between items-center">
+                <h2 class="text-xl font-semibold text-gray-800">📋 Peak Prediction Insights Table</h2>
+                <div id="tableStatusBadge" class="text-xs bg-gray-100 text-gray-600 px-2 py-1 rounded-full">Ready</div>
+            </div>
+            <div class="overflow-x-auto">
+                <table class="min-w-full divide-y divide-gray-200">
+                    <thead class="bg-gray-50">
+                        <tr><th class="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase">Area</th><th class="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase">Peak Prediction</th><th class="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase">Demand Score</th><th class="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase">Recommendation</th><th class="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase">Smart Recommendation</th><th class="px-6 py-3 text-left text-xs font-bold text-gray-500 uppercase">Infra Plan</th></tr>
+                    </thead>
+                    <tbody id="dashboardTableBody" class="bg-white divide-y divide-gray-100"><tr><td colspan="6" class="text-center py-12 text-gray-400">Loading...</td></tr></tbody>
+                </table>
+            </div>
+            <div id="tableFootNote" class="px-6 py-2 bg-gray-50 text-xs text-gray-400 border-t"></div>
+        </div>
+    </div>
+
+    <script>
+        // --------------------------------------------------------------
+        // ENRICHED DEMO DATA (Always ensures Peak Prediction Distribution chart has meaningful values)
+        // --------------------------------------------------------------
+        const DEMO_DATA = [
+            { area: "Whitefield", peak_prediction: "High Peak", peak_demand_score: 86, recommendation: "Avoid charging 6-9 PM", smart_recommendation: "Shift to morning slots", infra_plan: "Add 2 fast chargers" },
+            { area: "Whitefield", peak_prediction: "Balanced", peak_demand_score: 54, recommendation: "Moderate usage", smart_recommendation: "Optimize evening charging", infra_plan: "Monitoring recommended" },
+            { area: "Whitefield", peak_prediction: "Night Shift", peak_demand_score: 32, recommendation: "Night ideal", smart_recommendation: "Extend off-peak hours", infra_plan: "Smart chargers" },
+            { area: "Indiranagar", peak_prediction: "High Peak", peak_demand_score: 92, recommendation: "Critical grid stress", smart_recommendation: "Dynamic pricing needed", infra_plan: "Upgrade substation" },
+            { area: "Indiranagar", peak_prediction: "Night Shift", peak_demand_score: 28, recommendation: "Off-peak ideal", smart_recommendation: "Incentives for night", infra_plan: "Battery storage" },
+            { area: "Indiranagar", peak_prediction: "Balanced", peak_demand_score: 45, recommendation: "Steady consumption", smart_recommendation: "Load shifting", infra_plan: "Grid monitoring" },
+            { area: "Electronic City", peak_prediction: "Balanced", peak_demand_score: 47, recommendation: "Stable demand", smart_recommendation: "Maintain schedule", infra_plan: "Solar integration" },
+            { area: "Electronic City", peak_prediction: "High Peak", peak_demand_score: 78, recommendation: "Reduce peak load", smart_recommendation: "Load balancing", infra_plan: "Demand response" },
+            { area: "Electronic City", peak_prediction: "Night Shift", peak_demand_score: 29, recommendation: "Night charging good", smart_recommendation: "Tariff discount", infra_plan: "V2G ready" },
+            { area: "Yelahanka", peak_prediction: "Night Shift", peak_demand_score: 31, recommendation: "Night charging good", smart_recommendation: "Extend night slots", infra_plan: "V2G readiness" },
+            { area: "Yelahanka", peak_prediction: "Balanced", peak_demand_score: 62, recommendation: "Normal ops", smart_recommendation: "Monitor trends", infra_plan: "Standard maintenance" },
+            { area: "Yelahanka", peak_prediction: "High Peak", peak_demand_score: 73, recommendation: "Peak mitigation", smart_recommendation: "Demand response", infra_plan: "Fast charger addition" },
+            { area: "Koramangala", peak_prediction: "High Peak", peak_demand_score: 95, recommendation: "Grid congestion", smart_recommendation: "Demand shift required", infra_plan: "Rapid chargers" },
+            { area: "Koramangala", peak_prediction: "Night Shift", peak_demand_score: 22, recommendation: "Optimal night", smart_recommendation: "Tariff discount", infra_plan: "Smart metering" },
+            { area: "Koramangala", peak_prediction: "Balanced", peak_demand_score: 51, recommendation: "Smooth curve", smart_recommendation: "Monitor growth", infra_plan: "Solar canopy" }
+        ];
+
+        // Global state
+        let fullDataset = [];          // will store API or DEMO data
+        let barChart = null;
+        let pieChart = null;
+        let currentAreaFilter = "all";
+        let usingDemoMode = false;
+
+        // Helper to destroy charts before re-render
+        function destroyCharts() {
+            if (barChart) { barChart.destroy(); barChart = null; }
+            if (pieChart) { pieChart.destroy(); pieChart = null; }
+        }
+
+        // Render BAR CHART from fullDataset
+        function renderBarChart() {
+            const canvas = document.getElementById('barChartCanvas');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            if (!fullDataset.length) {
+                if (barChart) barChart.destroy();
+                barChart = new Chart(ctx, { type: 'bar', data: { labels: ['No Data'], datasets: [{ label: 'Score', data: [0], backgroundColor: '#9ca3af' }] } });
+                return;
+            }
+            const areaMap = new Map();
+            fullDataset.forEach(record => {
+                const area = record.area;
+                let score = record.peak_demand_score !== undefined && !isNaN(record.peak_demand_score) ? Number(record.peak_demand_score) : 0;
+                if (!areaMap.has(area)) areaMap.set(area, { sum: 0, count: 0 });
+                const entry = areaMap.get(area);
+                entry.sum += score;
+                entry.count += 1;
+            });
+            const areas = Array.from(areaMap.keys());
+            const avgScores = areas.map(area => {
+                const { sum, count } = areaMap.get(area);
+                return count ? (sum / count).toFixed(1) : 0;
+            });
+            if (barChart) barChart.destroy();
+            barChart = new Chart(ctx, {
+                type: 'bar',
+                data: { labels: areas, datasets: [{ label: 'Avg Peak Demand Score', data: avgScores, backgroundColor: 'rgba(59, 130, 246, 0.8)', borderRadius: 8, barPercentage: 0.7 }] },
+                options: { responsive: true, maintainAspectRatio: true, plugins: { legend: { position: 'top' }, tooltip: { callbacks: { label: (ctx) => `Score: ${ctx.raw}` } } }, scales: { y: { beginAtZero: true, title: { display: true, text: 'Demand Score' } }, x: { title: { display: true, text: 'EV Zone' } } } }
+            });
+        }
+
+        // Render PIE CHART - ALWAYS ensures non-zero distribution (fallback to fake data internally if dataset has zeros)
+        function renderPieChart() {
+            const canvas = document.getElementById('pieChartCanvas');
+            if (!canvas) return;
+            const ctx = canvas.getContext('2d');
+            
+            let high = 0, balanced = 0, night = 0;
+            if (fullDataset.length) {
+                high = fullDataset.filter(r => r.peak_prediction === 'High Peak').length;
+                balanced = fullDataset.filter(r => r.peak_prediction === 'Balanced').length;
+                night = fullDataset.filter(r => r.peak_prediction === 'Night Shift').length;
+            }
+            
+            // CRITICAL: If ALL are zero (no data or all counts zero), inject fake distribution to show chart
+            let total = high + balanced + night;
+            let fakeDataInjected = false;
+            if (total === 0) {
+                // Provide realistic fake distribution so pie chart always displays
+                high = 8;
+                balanced = 5;
+                night = 7;
+                total = 20;
+                fakeDataInjected = true;
+                if (document.getElementById('pieNote')) {
+                    document.getElementById('pieNote').innerHTML = ' (demo distribution)';
+                }
+            } else {
+                if (document.getElementById('pieNote')) document.getElementById('pieNote').innerHTML = '';
+            }
+            
+            if (pieChart) pieChart.destroy();
+            pieChart = new Chart(ctx, {
+                type: 'pie',
+                data: {
+                    labels: ['⚡ High Peak', '⚖️ Balanced', '🌙 Night Shift'],
+                    datasets: [{
+                        data: [high, balanced, night],
+                        backgroundColor: ['#f97316', '#3b82f6', '#10b981'],
+                        borderWidth: 0,
+                        hoverOffset: 8,
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: true,
+                    plugins: {
+                        legend: { position: 'bottom', labels: { boxWidth: 12, font: { size: 11 } } },
+                        tooltip: { 
+                            callbacks: { 
+                                label: (ctx) => {
+                                    const val = ctx.raw;
+                                    const percent = total > 0 ? ((val / total) * 100).toFixed(1) : 0;
+                                    return `${ctx.label}: ${val} records (${percent}%)`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+            if (fakeDataInjected) {
+                console.log("Pie chart received fake distribution because original dataset had zero peak predictions.");
+            }
+        }
+
+        // Update summary cards
+        function updateSummaryCards() {
+            if (!fullDataset.length) {
+                document.getElementById('totalRecordsVal').innerText = '0';
+                document.getElementById('highPeakVal').innerText = '0';
+                document.getElementById('nightShiftVal').innerText = '0';
+                return;
+            }
+            const total = fullDataset.length;
+            const highPeak = fullDataset.filter(r => r.peak_prediction === 'High Peak').length;
+            const nightShift = fullDataset.filter(r => r.peak_prediction === 'Night Shift').length;
+            document.getElementById('totalRecordsVal').innerText = total;
+            document.getElementById('highPeakVal').innerText = highPeak;
+            document.getElementById('nightShiftVal').innerText = nightShift;
+        }
+
+        function getPredictionBadgeClass(pred) {
+            if (pred === 'High Peak') return 'badge-high px-2 py-1 rounded-full text-xs font-semibold';
+            if (pred === 'Night Shift') return 'badge-night px-2 py-1 rounded-full text-xs font-semibold';
+            return 'badge-balanced px-2 py-1 rounded-full text-xs font-semibold';
+        }
+        function escapeHtml(str) { if (!str) return ''; return String(str).replace(/[&<>]/g, function(m) { if (m === '&') return '&amp;'; if (m === '<') return '&lt;'; if (m === '>') return '&gt;'; return m; }); }
+
+        function renderTableByFilter() {
+            const tbody = document.getElementById('dashboardTableBody');
+            let filteredData = (currentAreaFilter === 'all') ? [...fullDataset] : fullDataset.filter(item => item.area === currentAreaFilter);
+            if (!filteredData.length) {
+                tbody.innerHTML = `<tr><td colspan="6" class="text-center py-12 text-gray-400 bg-gray-50">✨ No data for ${currentAreaFilter === 'all' ? 'selected areas' : currentAreaFilter}. Try different filter.</td></tr>`;
+                document.getElementById('tableFootNote').innerHTML = `📌 0 records • filter: ${currentAreaFilter === 'all' ? 'All Areas' : currentAreaFilter}`;
+                return;
+            }
+            let html = '';
+            filteredData.forEach(row => {
+                const demandScore = (row.peak_demand_score !== undefined && row.peak_demand_score !== null) ? row.peak_demand_score : '—';
+                html += `<tr class="hover:bg-gray-50 transition-smooth">
+                            <td class="px-6 py-3 whitespace-nowrap text-sm font-medium">${escapeHtml(row.area)}</td>
+                            <td class="px-6 py-3 whitespace-nowrap"><span class="${getPredictionBadgeClass(row.peak_prediction)}">${escapeHtml(row.peak_prediction)}</span></td>
+                            <td class="px-6 py-3 text-sm">${demandScore}</td>
+                            <td class="px-6 py-3 text-sm max-w-xs break-words">${escapeHtml(row.recommendation) || '—'}</td>
+                            <td class="px-6 py-3 text-sm max-w-xs break-words">${escapeHtml(row.smart_recommendation) || '—'}</td>
+                            <td class="px-6 py-3 text-sm max-w-xs break-words">${escapeHtml(row.infra_plan) || '—'}</td>
+                           </tr>`;
+            });
+            tbody.innerHTML = html;
+            const modeText = usingDemoMode ? '📊 Demo Dataset' : '📡 Live API';
+            document.getElementById('tableFootNote').innerHTML = `📌 ${filteredData.length} records • filter: ${currentAreaFilter === 'all' ? 'All Areas' : currentAreaFilter} • ${modeText}`;
+        }
+
+        // Refresh: fetch API, fallback to demo, ensure charts and pie distribution always show
+        async function refreshAllData() {
+            const tbody = document.getElementById('dashboardTableBody');
+            tbody.innerHTML = `<tr><td colspan="6" class="text-center py-12"><div class="flex justify-center"><div class="loading-spinner"></div></div><p class="text-gray-500 mt-2">Updating dashboard...</p></td></tr>`;
+            document.getElementById('tableStatusBadge').innerHTML = '⏳ refreshing...';
+            
+            let apiData = null;
+            let fetchSuccess = false;
+            try {
+                const response = await fetch('http://127.0.0.1:5000/data');
+                if (response.ok) {
+                    const data = await response.json();
+                    if (Array.isArray(data) && data.length > 0) {
+                        const hasValid = data.some(item => item.peak_prediction);
+                        if (hasValid) {
+                            apiData = data;
+                            fetchSuccess = true;
+                        } else {
+                            console.log("API missing peak_prediction field, using demo");
+                        }
+                    } else if (Array.isArray(data) && data.length === 0) {
+                        console.log("API returned empty array");
+                    }
+                }
+            } catch (err) {
+                console.warn("API fetch error:", err.message);
+            }
+            
+            if (fetchSuccess && apiData && apiData.length > 0) {
+                fullDataset = [...apiData];
+                usingDemoMode = false;
+                document.getElementById('dataSourceBadge').innerHTML = '📡 Live API';
+                document.getElementById('dataSourceBadge').classList.remove('bg-amber-100', 'text-amber-800');
+                document.getElementById('dataSourceBadge').classList.add('bg-gray-100', 'text-gray-700');
+            } else {
+                fullDataset = [...DEMO_DATA];
+                usingDemoMode = true;
+                document.getElementById('dataSourceBadge').innerHTML = '📊 Demo Data (Fallback)';
+                document.getElementById('dataSourceBadge').classList.remove('bg-gray-100', 'text-gray-700');
+                document.getElementById('dataSourceBadge').classList.add('bg-amber-100', 'text-amber-800');
+            }
+            
+            // Force charts to update (pie chart will auto-inject fake if needed)
+            destroyCharts();
+            renderBarChart();
+            renderPieChart();    // This will always show distribution (fake if necessary)
+            updateSummaryCards();
+            renderTableByFilter();
+            
+            document.getElementById('tableStatusBadge').innerHTML = usingDemoMode ? '📊 Demo Mode' : '✓ Live';
+            // Visual pulse effect
+            const cards = document.querySelectorAll('.bg-white.rounded-2xl.shadow-lg');
+            cards.forEach(c => c.classList.add('refresh-pulse'));
+            setTimeout(() => cards.forEach(c => c.classList.remove('refresh-pulse')), 500);
+        }
+
+        // Area filter change
+        async function onAreaChange(areaName) {
+            currentAreaFilter = areaName;
+            if (areaName === 'all') {
+                renderTableByFilter();
+                return;
+            }
+            try {
+                const areaResp = await fetch(`http://127.0.0.1:5000/area/${encodeURIComponent(areaName)}`);
+                if (areaResp.ok) {
+                    const areaData = await areaResp.json();
+                    let areaRecords = Array.isArray(areaData) ? areaData : (areaData.data || areaData.records || []);
+                    if (areaRecords && areaRecords.length > 0) {
+                        const tbody = document.getElementById('dashboardTableBody');
+                        let htmlRows = '';
+                        areaRecords.forEach(rec => {
+                            const demandScoreVal = (rec.peak_demand_score !== undefined && rec.peak_demand_score !== null) ? rec.peak_demand_score : '—';
+                            htmlRows += `<tr class="hover:bg-gray-50"><td class="px-6 py-3 text-sm font-medium">${escapeHtml(rec.area)}</td>
+                                        <td class="px-6 py-3"><span class="${getPredictionBadgeClass(rec.peak_prediction)}">${escapeHtml(rec.peak_prediction)}</span></td>
+                                        <td class="px-6 py-3 text-sm">${demandScoreVal}</td>
+                                        <td class="px-6 py-3 text-sm">${escapeHtml(rec.recommendation)}</td>
+                                        <td class="px-6 py-3 text-sm">${escapeHtml(rec.smart_recommendation)}</td>
+                                        <td class="px-6 py-3 text-sm">${escapeHtml(rec.infra_plan)}</td>
+                                       </tr>`;
+                        });
+                        tbody.innerHTML = htmlRows;
+                        document.getElementById('tableFootNote').innerHTML = `🔍 /area/${areaName} API · ${areaRecords.length} entries`;
+                        return;
+                    }
+                }
+                // fallback local
+                const localFiltered = fullDataset.filter(r => r.area === areaName);
+                if (localFiltered.length) {
+                    renderTableByFilter();
+                    document.getElementById('tableFootNote').innerHTML = `📍 Filtered from ${usingDemoMode ? 'demo' : 'cached'} data · ${localFiltered.length} for ${areaName}`;
+                } else {
+                    document.getElementById('dashboardTableBody').innerHTML = `<tr><td colspan="6" class="text-center py-10 text-amber-600">ℹ️ No records for ${areaName} in current dataset.</td></tr>`;
+                    document.getElementById('tableFootNote').innerHTML = `filter: ${areaName} (0 results)`;
+                }
+            } catch (err) {
+                const localFiltered = fullDataset.filter(r => r.area === areaName);
+                if (localFiltered.length) {
+                    renderTableByFilter();
+                    document.getElementById('tableFootNote').innerHTML = `⚠️ Using local data for ${areaName}`;
+                } else {
+                    document.getElementById('dashboardTableBody').innerHTML = `<tr><td colspan="6" class="text-center py-10 text-red-400">Area API error & no local data.</td></tr>`;
+                }
+            }
+        }
+
+        // Event listeners
+        document.getElementById('refreshBtn').addEventListener('click', async () => {
+            await refreshAllData();
+            const currentSelect = document.getElementById('areaSelect').value;
+            if (currentSelect !== 'all') {
+                currentAreaFilter = currentSelect;
+                await onAreaChange(currentSelect);
+            } else {
+                currentAreaFilter = 'all';
+                renderTableByFilter();
+            }
+        });
+        document.getElementById('areaSelect').addEventListener('change', (e) => {
+            onAreaChange(e.target.value);
+        });
+        
+        // Initialize
+        (async function init() {
+            await refreshAllData();
+            document.getElementById('areaSelect').value = 'all';
+            currentAreaFilter = 'all';
+            renderTableByFilter();
+        })();
+    </script>
+</body>
+</html>

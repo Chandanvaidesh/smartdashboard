@@ -1,0 +1,7 @@
+Vehicle segment ,Char,ging location (% of respondents) ,,Time of charging (% of respondents) ,,,Fr,equency of charging (% of respondents) ,,,Slow charging ,,Fast charging ,
+,Home ,Public ,Workplace ,8 AM to 4 PM ,4 PM to 10 PM ,10 PM to 08 AM ,Everyday ,Alternate day ,Twice a week ,Once a week ,Input power from the grid ,Charging time ,Input power from the grid ,Charging time 
+e-2W personal ,44,42,14,17,44.5,38.5,25,28.5,25,21.5,0.78,2,3.3,1
+e-2W commercial ,18,40,42,20,20,60,83,17,0,0,0.78,2,3.3,1
+e-3W commercial ,0,8,82,20,20,60,83,17,0,0,3.3,4,NA ,NA 
+e-4W personal ,54,41,5,19,30,51,10.8,29.7,30.6,28.9,3.3,6,25,1
+e-4W commercial ,9,9,82,19,17,64,80,11,9,0,7.2,3,50,0.5
